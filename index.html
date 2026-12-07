@@ -687,7 +687,9 @@ function dailyHTML(b){
 function expPdfCard(){
   const f=S_.xf||S_.date,t=S_.xt||S_.date;
   return `<section class="card"><h3>خروجی PDF خرج‌ها</h3><div class="hint" style="margin:0">خرید کالا و خرج غیر کالا، با جمع‌ها و نحوه پرداخت.</div>
-  <div class="row"><button class="btn" data-act="xpd">📄 روزانه (روز انتخاب‌شده)</button><button class="btn" data-act="xpm">📄 ماه ${JM[iso2j(S_.date)[1]-1]}</button></div>
+  <div class="row"><button class="btn" data-act="xinv">🧾 فقط ریز فاکتورهای خرج این روز</button></div>
+  <div class="row"><button class="btn" data-act="xall">📚 جمع کل از اولین ثبت تا امروز (هفتگی)</button></div>
+  <div class="row"><button class="btn ghost" data-act="xpd">📄 خلاصه‌ی روز</button><button class="btn ghost" data-act="xpm">📄 ماه ${JM[iso2j(S_.date)[1]-1]}</button></div>
   <div class="f2"><div><label>از تاریخ</label><button class="datebtn" data-act="xpick" data-t="xf">${pdate(f)}</button></div><div><label>تا تاریخ</label><button class="datebtn" data-act="xpick" data-t="xt">${pdate(t)}</button></div></div>
   <div class="row"><button class="btn ghost" data-act="xpr">📄 دانلود PDF این بازه</button></div></section>`;
 }
@@ -715,6 +717,63 @@ function buildExpensePrint(from,to){
   else h+=pTbl([['تاریخ',0,'15%'],['دلیل و توضیحات',0],['خرج‌کننده',0,'16%'],['پرداخت',0,'16%'],['مبلغ',1,'18%']],O.map(e=>`<tbody class="inv"><tr><td>${pD(e.date)}</td><td>${pbd(e.item)}${e.note?`<div class="pm2">توضیحات: ${pbd(e.note)}</div>`:''}</td><td>${pbd(e.person||'—')}</td><td>${pbd(e.pay||'—')}</td><td class="n k">${fa(BL.exp_o.line(e))}</td></tr></tbody>`).join('')+`<tbody class="tots"><tr class="tot"><td colspan="4">جمع خرج غیر کالا</td><td class="n">${fa(to_)}</td></tr></tbody>`)
     +two('خرج غیر کالا بر اساس دلیل','دلیل',group(O,'item','exp_o'));
   return h;
+}
+/* ریز خرج‌ها: یک ردیف (یا فاکتور چندقلمی) */
+function expRow(e,k){
+  const q=l=>fa((l.qty===''||l.qty==null)?1:num(l.qty)),m=[];
+  if(k==='exp_o'){m.push('خرج غیر کالا');if(e.person)m.push('خرج‌کننده: '+pbd(e.person))}
+  if(e.pay)m.push('پرداخت: '+pbd(e.pay));if(e.note)m.push('توضیحات: '+pbd(e.note));
+  const meta=m.length?`<div class="pm2">${m.join(' · ')}</div>`:'';
+  if(k==='exp_o')return `<tr><td>${pbd(e.item)}${meta}</td><td class="n">—</td><td class="n">—</td><td class="n k">${fa(BL.exp_o.line(e))}</td></tr>`;
+  const ls=e.lines||[{item:e.item,qty:e.qty,price:e.price}];
+  if(ls.length===1)return `<tr><td>${pbd(lnName(ls[0]))}${meta}</td><td class="n">${q(ls[0])}</td><td class="n">${fa(num(ls[0].price))}</td><td class="n k">${fa(BL.exp.line(e))}</td></tr>`;
+  return `<tr class="ih"><td colspan="3">فاکتور ${fa(ls.length)} قلمی${meta}</td><td class="n k">${fa(BL.exp.line(e))}</td></tr>${ls.map(l=>`<tr class="il"><td>${pbd(lnName(l))}</td><td class="n">${q(l)}</td><td class="n">${fa(num(l.price))}</td><td class="n">${fa(lineTot(l))}</td></tr>`).join('')}`;
+}
+const EXPCOLS=()=>[['شرح',0],['تعداد',1,'10%'],['قیمت تکی',1,'19%'],['مبلغ',1,'20%']];
+const totRow=(l,v,c)=>`<tr class="${c||'tot'}"><td colspan="3">${l}</td><td class="n k">${fa(v)}</td></tr>`;
+const expBanner=(title,sub)=>`<div class="pbanner"><div class="ptt"><h1>${title}</h1><div class="psub">${sub} · همه مبالغ به ریال</div></div><div class="pmeta"><span>تاریخ تهیه</span><b>${pdate(today())}</b></div></div>`;
+/* فقط ریز فاکتورهای خرج و مخارج یک روز */
+function buildExpDayInvoices(d){
+  let h=expBanner('ریز فاکتورهای خرج و مخارج',pdate(d));
+  [['exp','خرید کالا'],['exp_o','خرج غیر کالا']].forEach(([k,t])=>{
+    const L=listOf(k,d,d);if(!L.length)return;
+    h+=`<h2>${t} <small>${fa(L.length)} مورد</small></h2>`+pTbl(EXPCOLS(),L.map(e=>`<tbody class="inv">${expRow(e,k)}</tbody>`).join('')+`<tbody class="tots">${totRow('جمع '+t,sumList(k,d,d))}</tbody>`);
+  });
+  h+=`<h2>جمع کل خرج این روز</h2>`+pTbl([['جمع',0],['مبلغ (ریال)',1,'30%']],`<tbody class="tots"><tr class="tot"><td>کالا + غیر کالا</td><td class="n k">${fa(expSum(d,d))}</td></tr></tbody>`);
+  return h;
+}
+/* از اولین خرج ثبت‌شده تا امروز: هفته به هفته (شنبه تا جمعه)، روز به روز، و جمع کل */
+const weekStart=iso=>addDays(iso,-((new Date(isoMs(iso)).getUTCDay()+1)%7));
+function expFirstDate(){return ['exp','exp_o'].flatMap(k=>(DB.lists[k]||[]).map(e=>e.date)).filter(Boolean).sort()[0]||''}
+function buildExpWeekly(from,to){
+  let h=expBanner('جمع خرج و مخارج به تفکیک هفته و روز','از '+pdate(from)+' تا '+pdate(to));
+  const weeks=[];
+  for(let w=weekStart(from),n=1;w<=to;w=addDays(w,7),n++){
+    const end=addDays(w,6),a=w<from?from:w,b=end>to?to:end;
+    let body='';
+    for(let d=a;d<=b;d=addDays(d,1)){
+      const G=listOf('exp',d,d),O=listOf('exp_o',d,d),head=`<tr class="gh"><td colspan="4">${pdate(d)}</td></tr>`;
+      if(!G.length&&!O.length){body+=`<tbody class="inv">${head}<tr><td colspan="3">خرجی ثبت نشده</td><td class="n">${fa(0)}</td></tr></tbody>`;continue}
+      body+=`<tbody class="inv">${head}${G.map(e=>expRow(e,'exp')).join('')}${O.map(e=>expRow(e,'exp_o')).join('')}${totRow('جمع این روز',expSum(d,d))}</tbody>`;
+    }
+    const g=sumList('exp',a,b),o=sumList('exp_o',a,b);
+    weeks.push({n,a,b,g,o,t:r2(g+o)});
+    h+=`<h2>هفته ${fa(n)} <small>از ${pD(a)} تا ${pD(b)}</small></h2>`+pTbl(EXPCOLS(),body+`<tbody class="tots">${totRow('جمع خرید کالای هفته',g,'pb')}${totRow('جمع خرج غیر کالای هفته',o,'pb')}${totRow('جمع کل هفته '+fa(n),r2(g+o))}</tbody>`);
+  }
+  h+=`<h2>جمع کل</h2>`+pTbl([['هفته',0],['خرید کالا',1,'22%'],['غیر کالا',1,'22%'],['جمع',1,'23%']],
+    weeks.map(w=>`<tbody class="inv"><tr><td>هفته ${fa(w.n)}<div class="pm2">${pD(w.a)} تا ${pD(w.b)}</div></td><td class="n">${fa(w.g)}</td><td class="n">${fa(w.o)}</td><td class="n k">${fa(w.t)}</td></tr></tbody>`).join('')+
+    `<tbody class="tots"><tr class="tot"><td>جمع کل</td><td class="n">${fa(sumList('exp',from,to))}</td><td class="n">${fa(sumList('exp_o',from,to))}</td><td class="n k">${fa(expSum(from,to))}</td></tr></tbody>`);
+  return h;
+}
+const fileDate=d=>pshort(d).replace(/\//g,'-');
+function expDayPdf(d){
+  if(!listOf('exp',d,d).length&&!listOf('exp_o',d,d).length){toast('در این روز خرجی ثبت نشده');return}
+  doPdf(buildExpDayInvoices(d),'tetis-expense-invoices-'+fileDate(d));
+}
+function expAllPdf(){
+  const from=expFirstDate(),to=today();
+  if(!from||from>to){toast('هنوز خرجی ثبت نشده');return}
+  doPdf(buildExpWeekly(from,to),'tetis-expenses-total-'+fileDate(from)+'_'+fileDate(to));
 }
 function expPdf(from,to){
   if(!listOf('exp',from,to).length&&!listOf('exp_o',from,to).length){toast('در این بازه خرجی ثبت نشده');return}
@@ -1118,7 +1177,7 @@ function pdfModal(file,name){
 let DEFER=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();DEFER=e;if(S_.view==='home')render()});
 window.addEventListener('appinstalled',()=>{DEFER=null;if(S_.view==='home')render()});
-const APPV='1405-09-14-ج';
+const APPV='1405-09-15';
 function installNote(){return DEFER?`<section class="card"><div>📲 می‌توانید اپ را روی صفحه اصلی گوشی نصب کنید.</div><div class="row"><button class="btn" data-act="install">نصب اپ</button></div></section>`:''}
 function countUp(){
   if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
@@ -1439,6 +1498,8 @@ document.addEventListener('click',e=>{
   else if(a==='install'){const e=DEFER;DEFER=null;if(e)e.prompt();render()}
   else if(a==='back')history.back();
   else if(a==='save')saveEntry(b);
+  else if(a==='xinv')expDayPdf(S_.date);
+  else if(a==='xall')expAllPdf();
   else if(a==='xpd')expPdf(S_.date,S_.date);
   else if(a==='xpm'){const [y,m]=iso2j(S_.date);expPdf(j2iso(y,m,1),j2iso(y,m,jdays(y,m)))}
   else if(a==='xpr')expPdf(S_.xf||S_.date,S_.xt||S_.date);
