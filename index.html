@@ -2610,5 +2610,72 @@ recount().catch(()=>{});decorate();
 if(cfg().auto&&Date.now()-(cfg().last||0)>864e5)send(true);
 })();
 </script>
+<script>
+(()=>{
+const st=document.createElement('style');
+st.textContent=`.cb-t{font-size:26px;font-weight:700}.cb-n{color:#c2412d}.cb details{border-top:1px solid #8883;padding:10px 0}.cb summary{display:flex;justify-content:space-between;gap:8px;cursor:pointer}
+.cb-r{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px dashed #8883;font-size:13px}.cb-r span:last-child{white-space:nowrap;text-align:left}.cb-p{color:#0f9d76}
+.cb-f{display:flex;gap:6px;margin:8px 0}.cb-f button{flex:1;border:0;border-radius:10px;padding:8px;font:inherit;background:#8882;color:inherit}.cb-f button.on{background:#0f766e;color:#fff}`;
+document.head.appendChild(st);
+const OPEN=new Set();let MORE=false;
+const money=v=>`<b class="${v<0?'cb-n':''}">${v<0?'−':''}${fa(Math.abs(v))}</b>`;
+function data(){const ev=pEvents(),d=S_.date;
+  return peopleAll().map(n=>({n,all:pAcc(n,'0000-01-01',d,ev)})).filter(x=>x.all.rows.length).sort((a,b)=>b.all.close-a.all.close)}
+const total=L=>r2(L.reduce((t,x)=>t+x.all.close,0));
+function panel(){const L=data(),d=S_.date,f=S_.cbf||'day',[jy,jm]=iso2j(d),from=f==='day'?d:f==='month'?j2iso(jy,jm,1):'0000-01-01';
+  return `<section class="card cb"><h3>مانده کارت‌ها تا ${pdate(d)}</h3><div class="cb-t">${money(total(L))} <small>ریال</small></div>
+  <div class="cb-f">${[['day','همین روز'],['month','این ماه'],['all','همه']].map(([k,t])=>`<button data-cbf="${k}" class="${f===k?'on':''}">${t}</button>`).join('')}</div>
+  ${L.map(x=>{const rows=x.all.rows.filter(r=>r.d>=from).reverse(),inn=rows.reduce((t,r)=>t+(r.dir>0?r.amt:0),0),out=rows.reduce((t,r)=>t+(r.dir<0?r.amt:0),0);
+    return `<details data-cbn="${esc(x.n)}" ${OPEN.has(x.n)?'open':''}><summary><span>کارت ${esc(x.n)}</span>${money(x.all.close)}</summary>
+    <div class="cb-r"><span class="cb-p">واریز: ${fa(r2(inn))}</span><span class="cb-n">برداشت: ${fa(r2(out))}</span></div>
+    ${rows.slice(0,150).map(r=>`<div class="cb-r"><span>${esc(r.t)}${r.n?'<br>'+esc(r.n):''}<br><small>${pdate(r.d)}</small></span><span class="${r.dir>0?'cb-p':'cb-n'}">${r.dir>0?'+':'−'}${fa(r.amt)}</span></div>`).join('')||'<div class="hint">در این بازه تراکنشی نیست</div>'}</details>`}).join('')||'<div class="hint">هنوز تراکنش کارتی ثبت نشده</div>'}</section>`}
+const old=peopleHTML;
+peopleHTML=()=>panel()+`<button class="btn ghost" data-cbmore style="width:100%;margin:8px 0">${MORE?'بستن':'گزارش PDF و مدیریت اشخاص کارت‌به‌کارت'}</button>`+(MORE?old():'');
+function home(){const app=document.querySelector('#app');if(S_.view!=='home'||document.querySelector('#cbhome'))return;const L=data();
+  app.insertAdjacentHTML('beforeend',`<section class="card cb" id="cbhome"><h3>مانده کارت‌ها</h3><div class="cb-t">${money(total(L))} <small>ریال</small></div>${L.map(x=>`<div class="cb-r"><span>${esc(x.n)}</span>${money(x.all.close)}</div>`).join('')}<button class="btn" data-act="go" data-v="people" style="width:100%">جزئیات</button></section>`)}
+new MutationObserver(home).observe(document.querySelector('#app'),{childList:true});home();
+document.addEventListener('click',e=>{const t=e.target.closest('[data-cbf],[data-cbmore]');if(!t)return;if(t.dataset.cbf)S_.cbf=t.dataset.cbf;else MORE=!MORE;render(true)});
+document.addEventListener('toggle',e=>{const n=e.target.dataset&&e.target.dataset.cbn;if(n)e.target.open?OPEN.add(n):OPEN.delete(n)},true);
+})();
+</script>
+<script>
+(()=>{
+const ar=s=>String(s).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim();
+const same=(a,b)=>ar(a)===ar(b);
+function toText(bid,e){const o=[],add=(k,v)=>{if(v!==undefined&&v!==null&&String(v)!=='')o.push(k+': '+String(v).replace(/\n/g,' '))};
+  (e.lines||[{item:e.item,qty:e.qty,price:e.price}]).forEach(l=>{add('کالا',l.item||'کالا');add('مدل',l.model);add('تعداد',l.qty||1);add('قیمت',l.price);if(l.dv)add('تخفیف',l.dv+(l.dt==='pct'?'%':''));o.push('')});
+  add('شخص',e.person);if(isSplit(e))e.splits.forEach(x=>add('بخش پرداخت',[x.pay,x.amt,x.card||''].join(' | ')));else{add('پرداخت',e.pay);add('کارت',e.card)}
+  add('اقساط',e.inst);if(e.dv)add('تخفیف کل',e.dv+(e.dt==='pct'?'%':''));add('توضیحات',e.note);return o.join('\n').trim()}
+const disc=v=>{const p=/[%٪]/.test(v),x=v.replace(/[%٪]|ریال/g,'').trim();return{t:p?'pct':'amt',v:p?String(num(x)):normMoney(x)}};
+function fromText(bid,text){const b=BL[bid],head={},lines=[],split=[],bad=[];let d={t:'amt',v:''},l=null;
+  const opt=(k,v)=>{const f=b.head.find(f=>f.k===k);if(!f)return false;if(f.o){const m=f.o.find(o=>same(o,v));if(!m)return false;head[k]=m}else head[k]=v;return true};
+  const person=v=>{const n=nmz(v);if(n&&!peopleAll().includes(n))DB.people.push(n);return n};
+  text.split('\n').forEach(raw=>{const s=raw.trim();if(!s)return;const m=s.match(/^([^:：]+)[:：](.*)$/);if(!m){bad.push(s);return}
+    const k=ar(m[1]),v=m[2].trim();if(!v)return;
+    if(/^(نام )?کالا$/.test(k)){l={item:v,model:'',qty:'',price:'',pid:'',dt:'amt',dv:''};const P=(DB.products||[]).filter(p=>same(p.name,v));if(P.length===1)l.pid=P[0].id;lines.push(l)}
+    else if(k==='مدل'&&l)l.model=v;
+    else if(k==='تعداد'&&l)l.qty=v;
+    else if(/^(قیمت|قیمت تکی|فی|مبلغ)$/.test(k)&&l)l.price=normMoney(v.replace(/ریال/g,'').trim());
+    else if(k==='تخفیف'&&l){const x=disc(v);l.dt=x.t;l.dv=x.v}
+    else if(k==='تخفیف کل')d=disc(v);
+    else if(k==='بخش پرداخت'){const[p,a,c]=v.split('|').map(x=>x.trim());split.push({pay:p,amt:a||'',card:c?person(c):''})}
+    else if(/^(پرداخت|نحوه پرداخت)$/.test(k)){if(!opt('pay',v))bad.push(s)}
+    else if(k==='کارت'){if(!opt('card',person(v)))bad.push(s)}
+    else if(/^(شخص|اسم|نام)$/.test(k)){if(!opt('person',v))bad.push(s)}
+    else if(k==='اقساط'){if(!opt('inst',v))bad.push(s)}
+    else if(k==='توضیحات'){if(!opt('note',v))bad.push(s)}
+    else bad.push(s)});
+  return{lines,head,disc:d,split:split.length>1?split:undefined,bad}}
+async function copy(t){try{await navigator.clipboard.writeText(t);toast('فاکتور کپی شد ✓')}catch(e){modal('متن فاکتور',{text:t,btns:[{l:'📋 کپی',keep:true,f:()=>copyText()},{l:'بستن',c:'ghost'}]})}}
+function pasteModal(bid){modal('جاگذاری فاکتور از متن',{msg:'متن را بچسبانید. هر کالا با «کالا:» شروع شود. مثال:\nکالا: شمع\nتعداد: 2\nقیمت: 150000',text:'',ro:false,btns:[{l:'پر کردن فرم',f:()=>{
+  const r=fromText(bid,document.querySelector('#mta').value);if(!r.lines.length){toast('خطی با «کالا:» پیدا نشد');return}
+  const old=draftOf(bid),{bad,...x}=r;DB.draft[bid]={...x,editId:old.editId};save();render();toast(bad.length?'پر شد؛ خوانده نشد: '+bad.join('، '):'فرم پر شد؛ بررسی و ثبت کنید ✓')}},{l:'انصراف',c:'ghost'}]})}
+function deco(){const app=document.querySelector('#app');
+  app.querySelectorAll('[data-act="edit"][data-id]').forEach(el=>{const bid=el.dataset.b;if(!BL[bid]||!BL[bid].invoice||el.parentNode.querySelector(`[data-cp="${el.dataset.id}"]`))return;const c=document.createElement('button');c.className='xt';c.dataset.cp=el.dataset.id;c.dataset.b=bid;c.textContent='کپی';el.after(c)});
+  app.querySelectorAll('[data-act="isave"]').forEach(el=>{const card=el.closest('section');if(card.querySelector('[data-paste]'))return;const p=document.createElement('button');p.className='btn ghost';p.dataset.paste=el.dataset.b;p.textContent='📋 جاگذاری از متن';p.style.cssText='width:100%;margin-bottom:8px';card.querySelector('h3').after(p)})}
+new MutationObserver(deco).observe(document.querySelector('#app'),{childList:true,subtree:true});deco();
+document.addEventListener('click',e=>{const t=e.target.closest('[data-cp],[data-paste]');if(!t)return;if(t.dataset.paste)return pasteModal(t.dataset.paste);const x=(DB.lists[t.dataset.b]||[]).find(x=>x.id===t.dataset.cp);if(x)copy(toText(t.dataset.b,x))});
+})();
+</script>
 </body>
 </html>
